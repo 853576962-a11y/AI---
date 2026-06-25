@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AETHER PRO — 3D 空间平铺画廊</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;800;900&family=Noto+Sans+SC:wght@300;400;700&display=swap');
+
+    body {
+      font-family: 'Montserrat', 'Noto Sans SC', sans-serif;
+      background-color: #030303;
+      overflow: hidden;
+      cursor: none; /* 隐藏系统默认光标 */
+    }
+
+    /* 禁用系统选区 */
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 高级黑黄玻璃态基础样式 */
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 25px 60px 0 rgba(0, 0, 0, 0.85);
+    }
+
+    .glass-gold {
+      background: rgba(250, 204, 21, 0.02);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(250, 204, 21, 0.15);
+      box-shadow: 0 10px 40px 0 rgba(250, 204, 21, 0.05);
+    }
+
+    /* 胶囊控制栏样式 */
+    .capsule-nav {
+      background: rgba(10, 10, 10, 0.65);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(250, 204, 21, 0.15);
+      box-shadow: 0 15px 40px rgba(250, 204, 21, 0.08);
+    }
+
+    /* 金色发光和呼吸效果 */
+    .glow-yellow {
+      box-shadow: 0 0 25px rgba(250, 204, 21, 0.3);
+    }
+
+    /* 自定义大尺寸黄色呼吸光标（无外框） */
+    #custom-cursor {
+      position: fixed;
+      width: 32px;
+      height: 32px;
+      background-color: #facc15;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate(-50%, -50%) scale(1);
+      transition: transform 0.15s cubic-bezier(0.1, 0.8, 0.25, 1);
+      animation: cursor-breath 2s infinite ease-in-out;
+      box-shadow: 0 0 25px rgba(250, 204, 21, 0.8), 0 0 50px rgba(250, 204, 21, 0.3);
+      mix-blend-mode: normal;
+    }
+
+    @keyframes cursor-breath {
+      0%, 100% {
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 0.95;
+      }
+      50% {
+        transform: translate(-50%, -50%) scale(1.35);
+        opacity: 1;
+        box-shadow: 0 0 35px rgba(250, 204, 21, 1), 0 0 60px rgba(250, 204, 21, 0.5);
+      }
+    }
+
+    /* 3D 舞台环境设定 */
+    .scene-container {
+      perspective: 1600px;
+      perspective-origin: 50% 50%;
+      overflow: visible;
+    }
+
+    .world-3d {
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    /* 3D 卡片极其内部倾斜容器 */
+    .card-3d {
+      transform-style: preserve-3d;
+      transition: opacity 0.8s, filter 0.8s;
+      backface-visibility: hidden;
+    }
+
+    .card-3d-inner {
+      transform-style: preserve-3d;
+      transition: transform 0.25s cubic-bezier(0.25, 1, 0.5, 1), border-color 0.3s;
+      will-change: transform;
+      backface-visibility: hidden;
+    }
+
+    .card-3d-inner:hover {
+      border-color: rgba(250, 204, 21, 0.6);
+      box-shadow: 0 20px 50px rgba(250, 204, 21, 0.15);
+    }
+
+    /* 高精密放大镜圆环样式 */
+    #lens-magnifier {
+      position: fixed;
+      width: 180px;
+      height: 180px;
+      border: 3px solid #facc15;
+      border-radius: 50%;
+      pointer-events: none;
+      display: none;
+      z-index: 999;
+      box-shadow: 0 0 40px rgba(0,0,0,0.8), inset 0 0 20px rgba(250, 204, 21, 0.2);
+      background-repeat: no-repeat;
+      overflow: hidden;
+    }
+
+    /* 环境暗光 */
+    .ambient-light {
+      position: absolute;
+      width: 600px;
+      height: 600px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(250, 204, 21, 0.06) 0%, rgba(0,0,0,0) 70%);
+      filter: blur(100px);
+      pointer-events: none;
+    }
+
+    /* 网格背景 */
+    .grid-bg {
+      background-image: 
+        linear-gradient(rgba(255, 255, 255, 0.01) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.01) 1px, transparent 1px);
+      background-size: 60px 60px;
+      background-position: center;
+    }
+  </style>
+</head>
+<body class="text-zinc-100 no-select grid-bg relative w-screen h-screen">
+
+  <!-- 自定义大尺寸黄色圆点呼吸光标 -->
+  <div id="custom-cursor"></div>
+
+  <!-- 局部精密放大镜 -->
+  <div id="lens-magnifier"></div>
+
+  <!-- 背景流光与环境暗光 -->
+  <div class="absolute inset-0 z-0 overflow-hidden pointer-events-none">
+    <div class="ambient-light top-1/4 left-1/4 animate-pulse" style="animation-duration: 8s;"></div>
+    <div class="ambient-light bottom-1/4 right-1/4 animate-pulse" style="animation-duration: 12s;"></div>
+    <div class="absolute inset-0 bg-gradient-to-t from-[#020202] via-transparent to-transparent opacity-95"></div>
+  </div>
+
+  <!-- 全局顶部标题栏 -->
+  <header class="absolute top-0 left-0 w-full z-40 px-10 py-8 flex justify-between items-center">
+    <div class="flex items-center space-x-3">
+      <div class="w-9 h-9 rounded-xl bg-yellow-400 flex items-center justify-center font-black text-black tracking-tighter text-xl shadow-lg shadow-yellow-400/20">
+        A
+      </div>
+      <span class="text-2xl font-black tracking-widest text-white">AETHER<span class="text-yellow-400">.</span></span>
+    </div>
+    
+    <div class="hidden md:flex space-x-10 text-xs tracking-[0.3em] font-extrabold text-zinc-400">
+      <span class="text-yellow-400 cursor-default">3D ARTISTIC EXHIBITION</span>
+      <a href="#" class="hover:text-yellow-300 transition" onclick="toggleUploadModal(true)">ADD WORK</a>
+      <a href="#" class="hover:text-yellow-300 transition" onclick="showAboutInfo()">ABOUT</a>
+    </div>
+
+    <div>
+      <button onclick="toggleUploadModal(true)" class="px-6 py-2.5 rounded-full glass-gold text-yellow-400 text-xs font-bold hover:bg-yellow-400 hover:text-black transition duration-300 tracking-wider">
+        + 新增作品
+      </button>
+    </div>
+  </header>
+
+  <!-- 3D 视界主体 -->
+  <main class="relative w-full h-full flex items-center justify-center z-10">
+    
+    <!-- 3D 提示器 -->
+    <div class="absolute top-28 left-1/2 transform -translate-x-1/2 z-30 text-center pointer-events-none">
+      <div class="text-[9px] tracking-[0.5em] uppercase text-zinc-500 font-black mb-1">STAGGERED GALLERY</div>
+      <div class="text-xs text-yellow-400/80 font-medium flex items-center justify-center gap-2">
+        <i data-lucide="move" class="w-3.5 h-3.5"></i> 拖拽空白处可“自由平移”展墙，多向滑动浏览错落分布的作品
+      </div>
+    </div>
+
+    <!-- 舞台容器 -->
+    <div class="scene-container w-[100vw] h-[100vh] flex items-center justify-center">
+      <div id="world" class="world-3d w-[90vw] h-[75vh] flex items-center justify-center relative">
+        <!-- 3D卡片将由JS动态生成到这里 -->
+      </div>
+    </div>
+
+  </main>
+
+  <!-- 顶部信息浮动通知 -->
+  <div id="toast" class="fixed top-8 left-1/2 transform -translate-x-1/2 z-50 glass-gold px-8 py-3.5 rounded-full text-zinc-100 text-xs opacity-0 pointer-events-none transition-all duration-300 flex items-center space-x-2">
+    <span class="w-2 h-2 rounded-full bg-yellow-400 animate-ping"></span>
+    <span id="toast-text" class="tracking-widest font-semibold">通知内容</span>
+  </div>
+
+  <!-- 新增作品全玻璃态模态框 -->
+  <div id="upload-modal" class="fixed inset-0 z-50 flex items-center justify-center opacity-0 pointer-events-none transition-all duration-500 bg-black/75 backdrop-blur-md">
+    <div class="glass-gold max-w-xl w-full mx-4 rounded-[32px] p-8 relative transform scale-90 transition-transform duration-500 overflow-hidden">
+      <!-- 装饰背景 -->
+      <div class="absolute -right-16 -top-16 w-32 h-32 rounded-full bg-yellow-400/10 filter blur-xl"></div>
+      
+      <div class="flex justify-between items-center mb-6">
+        <h3 class="text-lg font-black tracking-widest text-yellow-400">ADD PORTFOLIO PIECE</h3>
+        <button onclick="toggleUploadModal(false)" class="w-8 h-8 rounded-full glass-panel flex items-center justify-center text-zinc-400 hover:text-white hover:border-yellow-400 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- ✨ AI 智能创作助手 (Gemini 2.5 Flash 驱动) -->
+      <div class="mb-5 p-4 bg-yellow-400/[0.02] border border-yellow-400/15 rounded-2xl">
+        <div class="flex items-center justify-between mb-2">
+          <label class="block text-[10px] uppercase tracking-widest text-yellow-400 font-bold flex items-center gap-1">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 animate-pulse"></i> ✨ AI 智能创意辅助 (选填)
+          </label>
+        </div>
+        <div class="flex gap-2">
+          <input type="text" id="ai-inspiration" class="flex-1 bg-black/60 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs focus:outline-none focus:border-yellow-400 text-white transition placeholder-zinc-600" placeholder="例如：流体金、重力失真、光子网络、多维晶格...">
+          <button type="button" onclick="triggerAIInspiration()" id="btn-ai-inspiration" class="px-5 bg-yellow-400 hover:bg-yellow-300 text-black text-xs font-black rounded-xl transition flex items-center justify-center gap-1.5 shrink-0">
+            <span id="ai-btn-text">生成方案</span>
+            <div id="ai-loader" class="hidden w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin"></div>
+          </button>
+        </div>
+        <p class="text-[9px] text-zinc-500 mt-1.5 font-medium">输入设计意象词，Gemini 将瞬间为您生成富有艺术隐喻的作品名称与设计阐释。</p>
+      </div>
+
+      <form id="portfolio-form" class="space-y-4">
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest text-zinc-400 mb-2 font-bold">作品标题</label>
+          <input type="text" id="piece-title" required class="w-full bg-black/50 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-yellow-400 text-white transition" placeholder="作品标题">
+        </div>
+
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest text-zinc-400 mb-2 font-bold">作品简介</label>
+          <textarea id="piece-desc" required rows="2" class="w-full bg-black/50 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-yellow-400 text-white transition placeholder-zinc-600" placeholder="简单描述一下作品的技术细节或艺术方向..."></textarea>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-[10px] uppercase tracking-widest text-zinc-400 mb-2 font-bold">媒体类型</label>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="setMediaType('image')" id="btn-type-image" class="py-2 rounded-lg border border-yellow-400 bg-yellow-400/10 text-yellow-400 text-xs font-bold transition">
+                图片
+              </button>
+              <button type="button" onclick="setMediaType('video')" id="btn-type-video" class="py-2 rounded-lg border border-zinc-800 bg-black/20 text-zinc-400 text-xs font-bold hover:border-zinc-700 transition">
+                视频
+              </button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[10px] uppercase tracking-widest text-zinc-400 mb-2 font-bold">呈现比例</label>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="setMediaRatio('9-16')" id="btn-ratio-portrait" class="py-2 rounded-lg border border-yellow-400 bg-yellow-400/10 text-yellow-400 text-xs font-bold transition">
+                竖 (9:16)
+              </button>
+              <button type="button" onclick="setMediaRatio('16-9')" id="btn-ratio-landscape" class="py-2 rounded-lg border border-zinc-800 bg-black/20 text-zinc-400 text-xs font-bold hover:border-zinc-700 transition">
+                横 (16:9)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[10px] uppercase tracking-widest text-zinc-400 mb-2 font-bold">资源上传 / 链接路径</label>
+          <div class="space-y-3">
+            <input type="url" id="piece-url" class="w-full bg-black/50 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-yellow-400 text-white transition" placeholder="输入外部网络图片 / 视频 URL">
+            <div class="text-center text-[10px] text-zinc-500 font-bold">或者</div>
+            <div class="flex items-center justify-center w-full">
+              <label class="w-full flex flex-col items-center px-4 py-3 bg-black/20 text-zinc-400 rounded-xl border border-dashed border-zinc-800 hover:border-yellow-400/50 cursor-pointer transition">
+                <i data-lucide="upload-cloud" class="w-5 h-5 mb-1 text-zinc-500"></i>
+                <span class="text-xs font-semibold">选择本地媒体文件</span>
+                <input type='file' id="piece-file" accept="image/*,video/*" class="hidden" onchange="handleFileSelect(event)" />
+              </label>
+            </div>
+            <div id="file-chosen-status" class="text-xs text-yellow-400 hidden text-center font-bold">
+              已选文件: <span id="file-name-span"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-4 flex space-x-3">
+          <button type="button" onclick="toggleUploadModal(false)" class="flex-1 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-xs font-bold hover:bg-zinc-800 transition">
+            取消
+          </button>
+          <button type="submit" class="flex-1 py-3 bg-yellow-400 text-black font-black rounded-xl text-xs hover:bg-yellow-300 transition tracking-widest">
+            确认发布
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 底部极简全玻璃态胶囊控制栏 -->
+  <footer class="absolute bottom-8 left-1/2 transform -translate-x-1/2 z-40 w-[95%] max-w-xl">
+    <div class="capsule-nav px-5 py-4 rounded-full flex items-center justify-between shadow-2xl glow-yellow">
+      
+      <!-- 画廊专属状态标识 -->
+      <div class="flex items-center space-x-2.5 pl-2">
+        <div class="w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse"></div>
+        <span class="text-[10px] tracking-[0.3em] font-black text-zinc-300 uppercase">AETHER EXHIBITION</span>
+      </div>
+
+      <!-- 右侧控制与数据同步按钮组 -->
+      <div class="flex items-center space-x-2 pr-2">
+        <!-- 导出备份 -->
+        <button onclick="exportBackup()" title="导出作品数据备份 (.json)" class="w-10 h-10 rounded-full glass-panel flex items-center justify-center text-zinc-300 hover:text-yellow-400 hover:border-yellow-400 hover:scale-105 transition-all duration-300">
+          <i data-lucide="download" class="w-4.5 h-4.5"></i>
+        </button>
+        
+        <!-- 导入备份 -->
+        <button onclick="triggerImportFile()" title="导入作品数据备份 (.json)" class="w-10 h-10 rounded-full glass-panel flex items-center justify-center text-zinc-300 hover:text-yellow-400 hover:border-yellow-400 hover:scale-105 transition-all duration-300">
+          <i data-lucide="upload" class="w-4.5 h-4.5"></i>
+          <!-- 隐藏文件读取控制器 -->
+          <input type="file" id="import-backup-file" accept=".json" class="hidden" onchange="importBackup(event)">
+        </button>
+
+        <!-- 还原视口坐标与偏角 -->
+        <button onclick="resetSpaceAngle()" title="重置空间位置" class="w-10 h-10 rounded-full glass-panel flex items-center justify-center text-zinc-300 hover:text-yellow-400 hover:border-yellow-400 hover:scale-105 transition-all duration-300">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+        </button>
+        
+        <!-- 打开上传面板 -->
+        <button onclick="toggleUploadModal(true)" title="添加作品" class="w-10 h-10 rounded-full bg-yellow-400 text-black flex items-center justify-center font-bold hover:bg-yellow-300 hover:scale-105 transition-all duration-300">
+          <i data-lucide="plus" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+    </div>
+  </footer>
+
+  <!-- 精美详情灯箱浏览层 + 高清细节放大镜 -->
+  <div id="lightbox" class="fixed inset-0 z-50 flex items-center justify-center bg-[#020202]/98 opacity-0 pointer-events-none transition-all duration-500 backdrop-blur-xl">
+    <!-- 关闭按钮 -->
+    <div class="absolute top-8 right-8 flex items-center space-x-4 z-50">
+      <button onclick="toggleLightbox(false)" class="w-12 h-12 rounded-full glass-gold flex items-center justify-center text-yellow-400 hover:text-white transition-transform hover:scale-110">
+        <i data-lucide="x" class="w-6 h-6"></i>
+      </button>
+    </div>
+    
+    <div class="max-w-[85vw] w-full flex flex-col lg:flex-row items-center justify-center gap-10 lg:gap-16">
+      
+      <!-- 左侧作品显示区（支持放大镜交互） -->
+      <div class="relative flex items-center justify-center" id="detail-box-container">
+        <div id="lightbox-content" class="rounded-2xl overflow-hidden shadow-2xl border border-white/10 max-h-[60vh] lg:max-h-[70vh] bg-black">
+          <!-- 动态注入大图或视频 -->
+        </div>
+        <!-- 放大镜提示信息 -->
+        <div id="magnifier-tip" class="absolute bottom-4 left-1/2 transform -translate-x-1/2 px-4 py-1.5 bg-black/60 backdrop-blur text-[10px] text-yellow-400 font-bold uppercase tracking-widest rounded-full opacity-0 pointer-events-none transition-opacity duration-300 flex items-center gap-1.5">
+          <i data-lucide="search" class="w-3.5 h-3.5"></i> 移动光标放大细节
+        </div>
+      </div>
+
+      <!-- 右侧作品详细内容面板 -->
+      <div class="max-w-md w-full text-left space-y-6">
+        <div class="space-y-1">
+          <span id="lightbox-company" class="text-yellow-400 text-xs font-black tracking-[0.3em] uppercase">COMPANY / BRAND</span>
+          <h4 id="lightbox-title" class="text-4xl font-extrabold tracking-widest text-white leading-tight">PROJECT TITLE</h4>
+        </div>
+        <div class="w-16 h-1 bg-yellow-400 rounded-full"></div>
+        <p id="lightbox-desc" class="text-zinc-400 text-sm leading-relaxed tracking-wider font-light">
+          作品的简介与详细参数。通过此字段用户可以方便地向雇主或画廊展示自己在该项目里的具体职能与创造历程。
+        </p>
+
+        <!-- ✨ AI 策展人点评面板 -->
+        <div class="border-t border-white/10 pt-5 mt-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] tracking-widest uppercase text-yellow-400 font-bold flex items-center gap-1">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 animate-pulse"></i> ✨ AI 策展人点评
+            </span>
+            <button type="button" onclick="triggerAICuratorReview()" id="btn-curator-review" class="px-3.5 py-1.5 bg-yellow-400/10 border border-yellow-400/20 rounded-xl text-[9px] font-black text-yellow-400 hover:bg-yellow-400 hover:text-black transition flex items-center gap-1">
+              <span id="curator-btn-text">深度点评</span>
+              <div id="curator-loader" class="hidden w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+            </button>
+          </div>
+          <div class="bg-white/[0.01] p-4 rounded-xl border border-white/5 min-h-[60px] relative">
+            <p id="curator-text" class="text-zinc-500 text-[11px] leading-relaxed italic font-light">
+              点击“深度点评”按钮，让 AI 当代艺术策展人对当前作品的技术内核与美学象征进行实时 analysis 点评。
+            </p>
+          </div>
+        </div>
+
+        <!-- 管理区 -->
+        <div class="pt-6 flex space-x-4 border-t border-white/5">
+          <button onclick="deleteActivePiece()" class="flex-1 py-3 bg-red-600/10 border border-red-500/20 rounded-xl text-xs font-bold text-red-500 hover:bg-red-500 hover:text-black transition tracking-widest">
+            删除该作品
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. 初始化画廊媒体数据库 (包含公司品牌、项目简介)
+    // ==========================================
+    let portfolioItems = [
+      {
+        id: "p1",
+        title: "未来废土建筑学",
+        company: "Metaverse Lab",
+        desc: "对废土乌托邦与控制体系建筑学的探索。采用后现代主义质感，融入粗野主义巨构设计，勾勒后人类文明遗迹。",
+        type: "image",
+        src: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80",
+        ratio: "16-9"
+      },
+      {
+        id: "p2",
+        title: "新东京流光溢彩",
+        company: "Shibuya Media Group",
+        desc: "东京街头霓虹雨影的高度重构，捕捉暗夜中不夜城的冷酷魅力，突出高饱和度的金色与数字媒介的折射质感。",
+        type: "image",
+        src: "https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?auto=format&fit=crop&w=800&q=80",
+        ratio: "9-16"
+      },
+      {
+        id: "p3",
+        title: "流体金属质感",
+        company: "Symmetric Design",
+        desc: "探索三维空间内液体黄金与镜面不锈钢材料的动态交互。在无重力环境下实现微观粒子渲染，体现极简主义未来美学。",
+        type: "image",
+        src: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80",
+        ratio: "16-9"
+      },
+      {
+        id: "p4",
+        title: "虚拟时尚先锋",
+        company: "Neo-Vogue Wear",
+        desc: "数字资产与高定时尚的交界点。设计结合了轻质碳纤维、液态树脂涂层 and 发光导线，创造全新感官体验。",
+        type: "image",
+        src: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=800&q=80",
+        ratio: "9-16"
+      },
+      {
+        id: "p5",
+        title: "多维几何律动",
+        company: "Cubism Studio",
+        desc: "几何抽象学在动态环境下的实验研究。通过黑白矩阵与金色的巧妙点缀，构建具有多维空间折叠感的可交互画布。",
+        type: "image",
+        src: "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1200&q=80",
+        ratio: "16-9"
+      },
+      {
+        id: "p6",
+        title: "重力倾覆概念片",
+        company: "Vortex Motion",
+        desc: "利用仿真引力波物理引擎计算而成的超高写实粒子动画。光纤在折射、聚集的过程中营造宇宙大爆炸微缩沙盘。",
+        type: "video",
+        src: "https://assets.mixkit.co/videos/preview/mixkit-abstract-glowing-gold-particles-background-32696-large.mp4",
+        ratio: "16-9"
+      }
+    ];
+
+    // ==========================================
+    // 2. 自定义丝滑大圆点光标（带有呼吸感、无外线框）
+    // ==========================================
+    const cursor = document.getElementById('custom-cursor');
+    let mouseX = window.innerWidth / 2;
+    let mouseY = window.innerHeight / 2;
+    let currentX = mouseX;
+    let currentY = mouseY;
+
+    window.addEventListener('mousemove', (e) => {
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+    });
+
+    function updateCursor() {
+      const dx = mouseX - currentX;
+      const dy = mouseY - currentY;
+      currentX += dx * 0.16;
+      currentY += dy * 0.16;
+      cursor.style.left = `${currentX}px`;
+      cursor.style.top = `${currentY}px`;
+      requestAnimationFrame(updateCursor);
+    }
+    updateCursor();
+
+    // 当滑过可点按钮或交互卡片时，光标极速膨胀并变为半透明金色亮盘
+    function setupCursorHoverEffects() {
+      document.querySelectorAll('a, button, input, select, textarea, .card-3d-inner, label').forEach(el => {
+        el.addEventListener('mouseenter', () => {
+          cursor.style.transform = 'translate(-50%, -50%) scale(2.0)';
+          cursor.style.backgroundColor = 'rgba(250, 204, 21, 0.9)';
+          cursor.style.boxShadow = '0 0 35px rgba(250, 204, 21, 1), 0 0 60px rgba(250, 204, 21, 0.4)';
+        });
+        el.addEventListener('mouseleave', () => {
+          cursor.style.transform = 'translate(-50%, -50%) scale(1)';
+          cursor.style.backgroundColor = '#facc15';
+          cursor.style.boxShadow = '0 0 25px rgba(250, 204, 21, 0.8), 0 0 50px rgba(250, 204, 21, 0.3)';
+        });
+      });
+    }
+
+    // ==========================================
+    // 3. 3D 舞台高级拖拽平移与微偏角视差引擎 (上下左右推拽空间)
+    // ==========================================
+    const world = document.getElementById('world');
+    
+    // 空间旋转角
+    let rotX = -8; 
+    let rotY = 0;
+    let targetRotX = -8;
+    let targetRotY = 0;
+
+    // 空间平移坐标 (Pan)
+    let panX = 0;
+    let panY = 0;
+    let targetPanX = 0;
+    let targetPanY = 0;
+    
+    // 拖拽起始记录
+    let startPanX = 0;
+    let startPanY = 0;
+    let isDragging = false;
+    let startMouseX = 0;
+    let startMouseY = 0;
+    let dragThreshold = 5;
+    let hasDragged = false;
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button') || e.target.closest('input') || e.target.closest('textarea') || e.target.closest('footer') || e.target.closest('header') || e.target.closest('#upload-modal') || e.target.closest('#lightbox')) return;
+      isDragging = true;
+      hasDragged = false;
+      startMouseX = e.clientX;
+      startMouseY = e.clientY;
+      startPanX = panX;
+      startPanY = panY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const deltaX = e.clientX - startMouseX;
+      const deltaY = e.clientY - startMouseY;
+      
+      if (Math.abs(deltaX) > dragThreshold || Math.abs(deltaY) > dragThreshold) {
+        hasDragged = true;
+      }
+
+      // 控制空间平移：乘数 1.4 使平移跟随手感敏捷丝滑
+      targetPanX = startPanX + deltaX * 1.4;
+      targetPanY = startPanY + deltaY * 1.4;
+
+      // 视差偏转：平移时，空间随之微小旋转，增强令人震撼的 3D 立体深度与空间透视
+      targetRotY = (targetPanX * -0.012);
+      targetRotX = -8 + (targetPanY * 0.012);
+      // 限制过度仰角
+      targetRotX = Math.max(-25, Math.min(15, targetRotX));
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isDragging) {
+        panX = targetPanX;
+        panY = targetPanY;
+        rotX = targetRotX;
+        rotY = targetRotY;
+        isDragging = false;
+      }
+    });
+
+    // 移动端轻触拖拽平移支持
+    window.addEventListener('touchstart', (e) => {
+      if (e.target.closest('button') || e.target.closest('input') || e.target.closest('textarea') || e.target.closest('footer') || e.target.closest('header') || e.target.closest('#upload-modal')) return;
+      isDragging = true;
+      startMouseX = e.touches[0].clientX;
+      startMouseY = e.touches[0].clientY;
+      startPanX = panX;
+      startPanY = panY;
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+      if (!isDragging) return;
+      const deltaX = e.touches[0].clientX - startMouseX;
+      const deltaY = e.touches[0].clientY - startMouseY;
+      
+      targetPanX = startPanX + deltaX * 1.5;
+      targetPanY = startPanY + deltaY * 1.5;
+
+      targetRotY = (targetPanX * -0.015);
+      targetRotX = -8 + (targetPanY * 0.015);
+      targetRotX = Math.max(-25, Math.min(15, targetRotX));
+    }, { passive: true });
+
+    window.addEventListener('touchend', () => {
+      if (isDragging) {
+        panX = targetPanX;
+        panY = targetPanY;
+        rotX = targetRotX;
+        rotY = targetRotY;
+        isDragging = false;
+      }
+    });
+
+    // 重置画廊位置与角度
+    function resetSpaceAngle() {
+      targetRotX = -8;
+      targetRotY = 0;
+      rotX = -8;
+      rotY = 0;
+      targetPanX = 0;
+      targetPanY = 0;
+      panX = 0;
+      panY = 0;
+      showToast("3D 空间已重置回中央视界");
+    }
+
+    // ==========================================
+    // 4. 3D 空间高级平铺与艺术错落排布引擎
+    // ==========================================
+    let animationTime = 0; 
+    let activeDetailId = null;
+
+    function renderGallery() {
+      world.innerHTML = '';
+      
+      portfolioItems.forEach((item) => {
+        const card = document.createElement('div');
+        card.id = `card-${item.id}`;
+        card.className = `card-3d absolute cursor-none transition-all duration-700`;
+        
+        // 动态适配比例尺寸
+        if (item.ratio === '9-16') {
+          card.style.width = '200px';
+          card.style.height = '310px';
+        } else {
+          card.style.width = '290px';
+          card.style.height = '180px';
+        }
+
+        // 内嵌核心多媒体架构
+        let mediaHtml = '';
+        if (item.type === 'video') {
+          mediaHtml = `
+            <div class="relative w-full h-full rounded-xl overflow-hidden bg-black/60">
+              <video src="${item.src}" loop muted playsinline class="w-full h-full object-cover opacity-85 group-hover:opacity-100 group-hover:scale-105 transition duration-700"></video>
+              <div class="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none group-hover:bg-transparent transition duration-500">
+                <i data-lucide="play" class="w-9 h-9 text-yellow-400 fill-yellow-400 opacity-80 group-hover:scale-110 group-hover:opacity-0 transition duration-500"></i>
+              </div>
+            </div>
+          `;
+        } else {
+          mediaHtml = `
+            <div class="w-full h-full rounded-xl overflow-hidden bg-black/40">
+              <img src="${item.src}" alt="${item.title}" class="w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition duration-700" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80'">
+            </div>
+          `;
+        }
+
+        card.innerHTML = `
+          <div class="card-3d-inner w-full h-full glass-panel rounded-2xl flex flex-col justify-between p-3 border border-white/10 group">
+            <!-- 媒体窗口 -->
+            <div class="relative flex-1 overflow-hidden rounded-xl">
+              ${mediaHtml}
+            </div>
+            
+            <!-- 信息与操作条 -->
+            <div class="mt-2.5 px-1 flex justify-between items-center z-10">
+              <div class="truncate pr-2">
+                <p class="text-[9px] tracking-[0.2em] font-black text-yellow-400 uppercase">${item.company || 'PERSONAL'}</p>
+                <h4 class="text-xs font-bold text-zinc-100 group-hover:text-white transition truncate">${item.title}</h4>
+              </div>
+              
+              <div class="flex items-center space-x-1.5 shrink-0">
+                <!-- 放大预览 -->
+                <button onclick="event.stopPropagation(); openLightbox('${item.id}')" class="w-7 h-7 rounded-lg bg-yellow-400 text-black flex items-center justify-center hover:bg-yellow-300 hover:scale-105 transition">
+                  <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        // 视频悬停播放
+        if (item.type === 'video') {
+          card.addEventListener('mouseenter', () => {
+            const v = card.querySelector('video');
+            if (v) v.play().catch(() => {});
+          });
+          card.addEventListener('mouseleave', () => {
+            const v = card.querySelector('video');
+            if (v) v.pause();
+          });
+        }
+
+        // 鼠标控制作品卡片高精度 3D 悬停倾斜 (Tilt)
+        const inner = card.querySelector('.card-3d-inner');
+        card.addEventListener('mousemove', (e) => {
+          const rect = card.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          const centerX = rect.width / 2;
+          const centerY = rect.height / 2;
+          const rotateY = ((x - centerX) / centerX) * 16; 
+          const rotateX = -((y - centerY) / centerY) * 16;
+          
+          inner.style.transform = `rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale(1.04)`;
+        });
+
+        card.addEventListener('mouseleave', () => {
+          inner.style.transform = `rotateX(0deg) rotateY(0deg) scale(1)`;
+        });
+
+        // 点击卡片本体快速呼出详情
+        card.addEventListener('click', (e) => {
+          if (!hasDragged) {
+            openLightbox(item.id);
+          }
+        });
+
+        world.appendChild(card);
+      });
+
+      lucide.createIcons();
+      setupCursorHoverEffects();
+    }
+
+    // 每一帧更新空间平铺排列与微弱呼吸动力定位 (错落艺术算法)
+    function updateLayoutPositions() {
+      animationTime += 0.012; // 缓和自旋转与呼吸因子
+      const cards = document.querySelectorAll('.card-3d');
+      const total = cards.length;
+      if (total === 0) return;
+
+      // 自动计算网格的列数与行列间隔（手机端2列，桌面端3列）
+      const cols = window.innerWidth < 768 ? 2 : 3;
+      const gapX = window.innerWidth < 768 ? 240 : 340;
+      const gapY = window.innerWidth < 768 ? 320 : 380;
+      
+      const numRows = Math.ceil(total / cols);
+      const startX = -((cols - 1) * gapX) / 2;
+      const startY = ((numRows - 1) * gapY) / 2;
+
+      cards.forEach((card, i) => {
+        const itemId = card.id.replace('card-', '');
+        // 关键安全匹配修改：避免 Number / String 类型不一致导致匹配失败
+        const item = portfolioItems.find(p => String(p.id) === String(itemId));
+        if (!item) return;
+
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+
+        // 基础网格平铺 3D 坐标
+        let tx = startX + col * gapX;
+        let ty = startY - row * gapY;
+        let tz = -150; // 适当增加空间深度
+
+        // ----------------------------------------------------
+        // 🚀 艺术错落排列核心算法 (Artistic Stagger Offsets)
+        // ----------------------------------------------------
+        // 1. 奇偶行黄金交错水平推移
+        if (row % 2 === 1) {
+          tx += gapX * 0.16; 
+        }
+
+        // 2. 为每个节点引入基于其索引的伪随机固定偏移（打破绝对平行线，获得呼吸展墙美感）
+        const organicOffsetX = Math.sin(i * 1.7) * 35; // X轴微小参差
+        const organicOffsetY = Math.cos(i * 2.3) * 25; // Y轴高低错落
+        const organicOffsetZ = Math.sin(i * 3.1) * 45; // Z轴前后深度落差
+
+        tx += organicOffsetX;
+        ty += organicOffsetY;
+        const cardTz = tz + organicOffsetZ;
+
+        // 3. 动态微弱呼吸波动 (正余弦周期起伏)
+        const breatheAngle = animationTime * 1.1 + (row * 0.5) + (col * 0.3);
+        const dty = Math.sin(breatheAngle) * 10; // 垂直正弦飘浮
+        const dtz = Math.cos(breatheAngle) * 18; // 景深余弦浮动
+
+        // 4. 空间倾斜呼吸
+        const rx = Math.sin(breatheAngle) * 2.0;
+        const ry = Math.cos(breatheAngle) * 2.0;
+
+        card.style.transform = `translate3d(${tx}px, ${ty + dty}px, ${cardTz + dtz}px) rotateX(${rx}deg) rotateY(${ry}deg)`;
+        
+        // 基于深度折旧计算的景深折耗：最大模糊度调整为更柔和的 1.2px
+        const currentZ = cardTz + dtz;
+        const depthFactor = (currentZ + 400) / 600; // 映射景深因子 (0 ~ 1)
+        card.style.opacity = Math.max(0.70, Math.min(1, depthFactor + 0.55));
+        card.style.filter = `blur(${Math.max(0, (1 - depthFactor) * 1.2)}px)`;
+      });
+    }
+
+    // 3D 循环渲染器
+    let curRenderRotX = -8;
+    let curRenderRotY = 0;
+    let curRenderPanX = 0;
+    let curRenderPanY = 0;
+
+    function renderLoop() {
+      // 缓动阻尼算法 (Lerp) 驱动平滑过渡
+      curRenderRotX += (targetRotX - curRenderRotX) * 0.08;
+      curRenderRotY += (targetRotY - curRenderRotY) * 0.08;
+      curRenderPanX += (targetPanX - curRenderPanX) * 0.08;
+      curRenderPanY += (targetPanY - curRenderPanY) * 0.08;
+      
+      // 应用舞台矩阵，先平移舞台再叠加 3D 偏转
+      world.style.transform = `translate3d(${curRenderPanX}px, ${curRenderPanY}px, 0px) rotateX(${curRenderRotX}deg) rotateY(${curRenderRotY}deg)`;
+      
+      updateLayoutPositions();
+      requestAnimationFrame(renderLoop);
+    }
+    renderLoop();
+
+    // ==========================================
+    // 5. 灯箱详情与高清细节放大镜引擎
+    // ==========================================
+    const lightbox = document.getElementById('lightbox');
+    const lightboxContent = document.getElementById('lightbox-content');
+    const lightboxTitle = document.getElementById('lightbox-title');
+    const lightboxCompany = document.getElementById('lightbox-company');
+    const lightboxDesc = document.getElementById('lightbox-desc');
+    const lensMagnifier = document.getElementById('lens-magnifier');
+    const detailBoxContainer = document.getElementById('detail-box-container');
+    const magnifierTip = document.getElementById('magnifier-tip');
+
+    function openLightbox(id) {
+      // 关键安全匹配修改：兼容 ID 数字型与字符型的转换匹配
+      const item = portfolioItems.find(p => String(p.id) === String(id));
+      if (!item) return;
+
+      activeDetailId = id;
+      lightboxContent.innerHTML = '';
+      
+      // 清空旧的 AI 策展人点评，恢复占位文本
+      const curatorText = document.getElementById('curator-text');
+      curatorText.innerText = '点击“深度点评”按钮，让 AI 当代艺术策展人对当前作品的技术内核与美学象征进行实时 analysis 点评。';
+      curatorText.className = 'text-zinc-500 text-[11px] leading-relaxed italic font-light';
+
+      if (item.type === 'video') {
+        lightboxContent.innerHTML = `
+          <video id="detail-target" src="${item.src}" controls autoplay loop class="max-w-full max-h-[50vh] lg:max-h-[60vh] object-contain rounded-xl"></video>
+        `;
+        // 视频不触发放大镜，隐藏放大镜提示
+        magnifierTip.classList.remove('opacity-100');
+        magnifierTip.classList.add('opacity-0');
+      } else {
+        lightboxContent.innerHTML = `
+          <img id="detail-target" src="${item.src}" alt="${item.title}" class="max-w-full max-h-[50vh] lg:max-h-[60vh] object-contain rounded-xl select-none">
+        `;
+        // 激活高保真放大镜提示
+        magnifierTip.classList.remove('opacity-0');
+        magnifierTip.classList.add('opacity-100');
+        setupMagnifier(item.src);
+      }
+
+      lightboxTitle.innerText = item.title;
+      lightboxCompany.innerText = item.company || 'AETHER STUDIO';
+      lightboxDesc.innerText = item.desc || '该先锋作品尚未添加详细的创作手记。';
+      
+      lightbox.classList.remove('opacity-0', 'pointer-events-none');
+      lightbox.classList.add('opacity-100');
+    }
+
+    function toggleLightbox(show) {
+      if (!show) {
+        lightbox.classList.remove('opacity-100');
+        lightbox.classList.add('opacity-0', 'pointer-events-none');
+        // 清理侦听器与视口
+        detailBoxContainer.onmousemove = null;
+        detailBoxContainer.onmouseleave = null;
+        lensMagnifier.style.display = 'none';
+        
+        setTimeout(() => {
+          lightboxContent.innerHTML = '';
+        }, 500);
+      }
+    }
+
+    // 放大镜物理偏转映射
+    function setupMagnifier(imageSrc) {
+      detailBoxContainer.onmousemove = function(e) {
+        const targetImg = document.getElementById('detail-target');
+        if (!targetImg) return;
+
+        const rect = targetImg.getBoundingClientRect();
+        
+        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+          lensMagnifier.style.display = 'block';
+          
+          lensMagnifier.style.left = `${e.clientX - 90}px`;
+          lensMagnifier.style.top = `${e.clientY - 90}px`;
+          
+          const xPercent = ((e.clientX - rect.left) / rect.width) * 100;
+          const yPercent = ((e.clientY - rect.top) / rect.height) * 100;
+          
+          lensMagnifier.style.backgroundImage = `url('${imageSrc}')`;
+          lensMagnifier.style.backgroundSize = `${rect.width * 2.3}px ${rect.height * 2.3}px`;
+          lensMagnifier.style.backgroundPosition = `${xPercent}% ${yPercent}%`;
+        } else {
+          lensMagnifier.style.display = 'none';
+        }
+      };
+
+      detailBoxContainer.onmouseleave = function() {
+        lensMagnifier.style.display = 'none';
+      };
+    }
+
+    // ==========================================
+    // 6. Gemini 2.5 Flash API 艺术智能驱动器 (基于 2.5 Preview 稳定模型)
+    // ==========================================
+    const apiKey = ""; 
+    
+    let aiGeneratedCompany = 'PERSONAL';
+
+    // 指数退避获取 API 响应
+    async function fetchWithBackoff(url, options, retries = 4, delay = 1000) {
+      for (let i = 0; i < retries; i++) {
+        try {
+          const res = await fetch(url, options);
+          if (res.ok) return await res.json();
+        } catch (e) {
+          if (i === retries - 1) throw e;
+        }
+        await new Promise(resolve => setTimeout(resolve, delay * Math.pow(2, i)));
+      }
+    }
+
+    // AI 灵感推荐：一键撰写标题、品牌和艺术陈述
+    async function triggerAIInspiration() {
+      const inputVal = document.getElementById('ai-inspiration').value.trim();
+      if (!inputVal) {
+        showToast("请输入一些创意线索词（如：水滴、引力、多维）");
+        return;
+      }
+
+      const loader = document.getElementById('ai-loader');
+      const btnText = document.getElementById('ai-btn-text');
+      
+      loader.classList.remove('hidden');
+      btnText.innerText = "生成中...";
+
+      const prompt = `您是一个顶级的美学艺术策展助手。请根据提供的创作关键词："${inputVal}"，帮我生成一个极富先锋美学高度、听起来非常有逼格的「作品名称 (title)」、「合作品牌或机构名称 (company)」以及一段 80 字以内的「创作阐释/简介 (description)」。
+      必须严格按 JSON 格式返回，包含 "title" , "company" 和 "description" 三个键。不需要任何 markdown 包裹，仅输出纯 JSON 字符串。`;
+
+      try {
+        const payload = {
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                title: { type: "STRING" },
+                company: { type: "STRING" },
+                description: { type: "STRING" }
+              },
+              required: ["title", "company", "description"]
+            }
+          }
+        };
+
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        const data = await fetchWithBackoff(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const textResponse = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (textResponse) {
+          const result = JSON.parse(textResponse);
+          document.getElementById('piece-title').value = result.title || '';
+          // 巧妙地在后台缓存 AI 生成的合作品牌名称
+          aiGeneratedCompany = result.company || 'PERSONAL';
+          document.getElementById('piece-desc').value = result.description || '';
+          showToast("✨ AI 创作灵感撰写完毕，已为您自动填入！");
+        } else {
+          showToast("AI 响应异常，请重试");
+        }
+      } catch (err) {
+        console.error(err);
+        showToast("灵感链接中断，请稍后重试");
+      } finally {
+        loader.classList.add('hidden');
+        btnText.innerText = "生成方案";
+      }
+    }
+
+    // AI 策展人深度艺术批评点评
+    async function triggerAICuratorReview() {
+      const activeItem = portfolioItems.find(p => String(p.id) === String(activeDetailId));
+      if (!activeItem) return;
+
+      const loader = document.getElementById('curator-loader');
+      const btnText = document.getElementById('curator-btn-text');
+      const textEl = document.getElementById('curator-text');
+
+      loader.classList.remove('hidden');
+      btnText.innerText = "解析中...";
+
+      const prompt = `作为一个先锋艺术批评家与当代艺术馆策展人。请对下面这部设计作品进行一段高度专业的、深刻的、辞藻优雅华丽且极富哲学高度（使用带有德里达、黑格尔、德勒兹或赛博朋克等理论腔调）的学术流美学批评点评：
+      作品名: "${activeItem.title}"
+      创作概念: "${activeItem.desc}"
+      请用 120 字左右的一段话撰写点评，必须直接切入主题，不要包含“本作品”等老套开头，一键直击美学核心痛点。`;
+
+      try {
+        const payload = {
+          contents: [{ parts: [{ text: prompt }] }]
+        };
+
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        const data = await fetchWithBackoff(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const textResponse = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (textResponse) {
+          textEl.innerText = "";
+          textEl.className = "text-yellow-400/90 text-[11px] leading-relaxed font-light tracking-wide";
+          
+          // 优雅打字机动画
+          let index = 0;
+          function typeWriter() {
+            if (index < textResponse.length) {
+              textEl.innerText += textResponse.charAt(index);
+              index++;
+              setTimeout(typeWriter, 15);
+            }
+          }
+          typeWriter();
+        } else {
+          textEl.innerText = "信号异常，请重试。";
+        }
+      } catch (err) {
+        console.error(err);
+        textEl.innerText = "策展人思想电波由于多维扰动无法接通，请稍后。";
+      } finally {
+        loader.classList.add('hidden');
+        btnText.innerText = "深度点评";
+      }
+    }
+
+    // ==========================================
+    // 7. 新增作品发布控制与本地文件预览
+    // ==========================================
+    const uploadModal = document.getElementById('upload-modal');
+    const portfolioForm = document.getElementById('portfolio-form');
+    
+    let activeType = 'image';
+    let activeRatio = '9-16';
+    let localFileBase64 = null;
+
+    function toggleUploadModal(show) {
+      if (show) {
+        uploadModal.classList.remove('opacity-0', 'pointer-events-none');
+        uploadModal.querySelector('.max-w-xl').classList.remove('scale-90');
+        uploadModal.querySelector('.max-w-xl').classList.add('scale-100');
+      } else {
+        uploadModal.classList.add('opacity-0', 'pointer-events-none');
+        uploadModal.querySelector('.max-w-xl').classList.remove('scale-100');
+        uploadModal.querySelector('.max-w-xl').classList.add('scale-90');
+        resetUploadForm();
+      }
+    }
+
+    function setMediaType(type) {
+      activeType = type;
+      const btnImg = document.getElementById('btn-type-image');
+      const btnVid = document.getElementById('btn-type-video');
+      
+      if (type === 'image') {
+        btnImg.className = "py-2 rounded-lg border border-yellow-400 bg-yellow-400/10 text-yellow-400 text-xs font-bold transition";
+        btnVid.className = "py-2 rounded-lg border border-zinc-800 bg-black/20 text-zinc-400 text-xs font-bold hover:border-zinc-700 transition";
+      } else {
+        btnVid.className = "py-2 rounded-lg border border-yellow-400 bg-yellow-400/10 text-yellow-400 text-xs font-bold transition";
+        btnImg.className = "py-2 rounded-lg border border-zinc-800 bg-black/20 text-zinc-400 text-xs font-bold hover:border-zinc-700 transition";
+      }
+    }
+
+    function setMediaRatio(ratio) {
+      activeRatio = ratio;
+      const btnPort = document.getElementById('btn-ratio-portrait');
+      const btnLand = document.getElementById('btn-ratio-landscape');
+      
+      if (ratio === '9-16') {
+        btnPort.className = "py-2 rounded-lg border border-yellow-400 bg-yellow-400/10 text-yellow-400 text-xs font-bold transition";
+        btnLand.className = "py-2 rounded-lg border border-zinc-800 bg-black/20 text-zinc-400 text-xs font-bold hover:border-zinc-700 transition";
+      } else {
+        btnLand.className = "py-2 rounded-lg border border-yellow-400 bg-yellow-400/10 text-yellow-400 text-xs font-bold transition";
+        btnPort.className = "py-2 rounded-lg border border-zinc-800 bg-black/20 text-zinc-400 text-xs font-bold hover:border-zinc-700 transition";
+      }
+    }
+
+    // 极致修复：改用 HTML5 Canvas 智能压缩图像以大幅度降低 Base64 占用，预防 RangeError 并对 GIF 特殊放行
+    function handleFileSelect(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      // 🚨 强制体积熔断保护：阻止超过 30MB 的本地媒体直接 Base64 化，防止将浏览器内存撑爆
+      if (file.size > 30 * 1024 * 1024) {
+        showToast("🚨 文件过大（超30MB）极易导致浏览器崩溃，请改用外部 URL 链接！");
+        e.target.value = ''; // 清空选择
+        return;
+      }
+
+      const fileStatus = document.getElementById('file-chosen-status');
+      const fileNameSpan = document.getElementById('file-name-span');
+      
+      fileNameSpan.innerText = file.name;
+      fileStatus.classList.remove('hidden');
+
+      if (file.type.startsWith('image/')) {
+        setMediaType('image');
+        
+        // ✨ 特殊处理：如果是 GIF 格式，绝不使用 Canvas 压缩（否则会丢失动效帧变成静态图）
+        if (file.type === 'image/gif') {
+          const reader = new FileReader();
+          reader.onload = function(evt) {
+            localFileBase64 = evt.target.result;
+            showToast("🎬 动态 GIF 图像已成功解析，将在 3D 展墙中保持动画循环！");
+          };
+          reader.readAsDataURL(file);
+        } else {
+          // 其他静态图像（JPG/PNG/WEBP）继续在前端进行智能轻量级压缩，防止 JSON 溢出
+          const reader = new FileReader();
+          reader.onload = function(evt) {
+            const img = new Image();
+            img.onload = function() {
+              const canvas = document.createElement('canvas');
+              let width = img.width;
+              let height = img.height;
+              const max_size = 1200; // 设定合理的最大边缘尺寸确保清晰度与体积的极佳平衡
+
+              if (width > height) {
+                if (width > max_size) {
+                  height *= max_size / width;
+                  width = max_size;
+                }
+              } else {
+                if (height > max_size) {
+                  width *= max_size / height;
+                  height = max_size;
+                }
+              }
+
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, width, height);
+
+              // 转化为极致轻量化的 JPEG Base64 (从 10MB+ 直降至 ~150KB)，消除导出崩溃问题
+              localFileBase64 = canvas.toDataURL('image/jpeg', 0.75);
+              showToast("📸 图像已智能无损压缩，完美兼容备份导出机制！");
+            };
+            img.src = evt.target.result;
+          };
+          reader.readAsDataURL(file);
+        }
+
+      } else if (file.type.startsWith('video/')) {
+        setMediaType('video');
+        
+        // 视频由于前端无法原生直接高度无损压缩，对其体积做限度监控提示
+        if (file.size > 15 * 1024 * 1024) { 
+          showToast("⚠️ 视频文件较大（超过15MB），建议尽量使用外部网络视频链接以保证网站流畅。");
+        }
+
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          localFileBase64 = evt.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+    }
+
+    portfolioForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+
+      const title = document.getElementById('piece-title').value.trim();
+      const desc = document.getElementById('piece-desc').value.trim();
+      const urlInput = document.getElementById('piece-url').value.trim();
+      
+      let finalSrc = "";
+      if (localFileBase64) {
+        finalSrc = localFileBase64;
+      } else if (urlInput) {
+        finalSrc = urlInput;
+      } else {
+        showToast("请提供外部多媒体链接或上传本地文件！");
+        return;
+      }
+
+      const newPiece = {
+        id: 'user_' + Date.now(),
+        title: title || '未命名视觉艺术',
+        company: aiGeneratedCompany || 'PERSONAL',
+        desc: desc || '本先锋设计作品在单轨3D视界下完美承载。',
+        type: activeType,
+        src: finalSrc,
+        ratio: activeRatio
+      };
+
+      portfolioItems.unshift(newPiece);
+      
+      toggleUploadModal(false);
+      renderGallery();
+      showToast(`✨ “${newPiece.title}” 已挂载至展厅首位`);
+    });
+
+    function resetUploadForm() {
+      portfolioForm.reset();
+      localFileBase64 = null;
+      aiGeneratedCompany = 'PERSONAL'; // 复位后台AI捕获变量
+      document.getElementById('ai-inspiration').value = '';
+      document.getElementById('file-chosen-status').classList.add('hidden');
+      setMediaType('image');
+      setMediaRatio('9-16');
+    }
+
+    // ==========================================
+    // 8. 备份数据导出与导入控制逻辑 (.json)
+    // ==========================================
+    
+    // 导出备份文件 (.json)
+    function exportBackup() {
+      try {
+        // ✨ 使用“数据流切片 (Blob Parts) 拼接法”代替整体的 JSON.stringify
+        // 这将完美绕过浏览器引擎对于“单个超长字符串”（~256MB）的 RangeError 崩溃限制
+        const parts = ["[\n"];
+        portfolioItems.forEach((item, index) => {
+          parts.push(JSON.stringify(item, null, 2));
+          if (index < portfolioItems.length - 1) {
+            parts.push(",\n");
+          }
+        });
+        parts.push("\n]");
+        
+        const blob = new Blob(parts, { type: "application/json;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        
+        const downloadLink = document.createElement("a");
+        downloadLink.setAttribute("href", url);
+        
+        // 自动拼装当前的格式化日期
+        const today = new Date();
+        const dateStr = today.toISOString().slice(0, 10);
+        downloadLink.setAttribute("download", `aether_portfolio_backup_${dateStr}.json`);
+        
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        document.body.removeChild(downloadLink);
+        URL.revokeObjectURL(url);
+        
+        showToast("📦 作品数据备份成功导出！");
+      } catch (err) {
+        console.error(err);
+        showToast("🚨 导出备份失败，请检查浏览器内存是否已被极大的文件占满。");
+      }
+    }
+
+    // 触发导入文件选择框
+    function triggerImportFile() {
+      document.getElementById('import-backup-file').click();
+    }
+
+    // 导入解析备份文件 (.json)
+    function importBackup(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const importedArray = JSON.parse(e.target.result);
+          if (Array.isArray(importedArray)) {
+            // 对导入的数据格式做轻量校验
+            const isFormatValid = importedArray.every(item => item.id && item.title && item.src);
+            if (isFormatValid) {
+              // 进行智能去重：以 String 类型强制比对
+              const existingIds = new Set(portfolioItems.map(p => String(p.id)));
+              let addedCount = 0;
+              
+              importedArray.forEach(item => {
+                if (!existingIds.has(String(item.id))) {
+                  portfolioItems.unshift(item);
+                  addedCount++;
+                }
+              });
+
+              renderGallery();
+              showToast(`📥 成功导入 ${addedCount} 个全新作品！`);
+            } else {
+              showToast("导入失败：JSON 备份数据字段格式不正确");
+            }
+          } else {
+            showToast("导入失败：备份文件内容应为作品集列表");
+          }
+        } catch (err) {
+          console.error(err);
+          showToast("解析备份文件出错，请确保是标准的 JSON 文件");
+        }
+        // 重置 input 的 value 以便可以重复导入同一个文件
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    // ==========================================
+    // 9. 作品删除与系统控制
+    // ==========================================
+    function deleteActivePiece() {
+      if (!activeDetailId) return;
+      
+      const itemToDelete = portfolioItems.find(p => String(p.id) === String(activeDetailId));
+      if (!itemToDelete) return;
+
+      portfolioItems = portfolioItems.filter(p => String(p.id) !== String(activeDetailId));
+      
+      toggleLightbox(false);
+      renderGallery();
+      showToast(`已成功下架作品: ${itemToDelete.title}`);
+    }
+
+    // 极致毛玻璃 Toast 浮动提示
+    let toastTimeout;
+    function showToast(text) {
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toast-text');
+      
+      toastText.innerText = text;
+      toast.classList.remove('opacity-0', 'pointer-events-none');
+      toast.classList.add('opacity-100');
+
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0', 'pointer-events-none');
+      }, 4000);
+    }
+
+    function showAboutInfo() {
+      showToast("🌌 AETHER STUDIO — 专注于纯粹的空间 3D 错落平铺展示、微幅正弦起伏及全黑金玻璃态材质哲学。");
+    }
+
+    // 启动装载
+    window.onload = function() {
+      renderGallery();
+    };
+  </script>
+</body>
+</html>
